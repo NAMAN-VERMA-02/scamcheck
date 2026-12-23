@@ -17,7 +17,7 @@ from ..engine import VERSIONS
 from ..engine.llm import PROMPT_ID, ChatAdapter
 from .baselines import build_systems
 from .llm_smoke import _config as model_config
-from .metrics import MIN_INTERPRETABLE_N, Row, auc, paired_difference, summarise
+from .metrics import MIN_INTERPRETABLE_N, Row, auc, paired_difference, summarise, wilson
 
 SYNTHETIC_WARNING = ("SYNTHETIC FIXTURE RESULTS. Every item was hand-written by the maintainer who also wrote the "
                      "rule pack. These numbers show the pipeline works; they are optimistic by construction and are "
@@ -26,6 +26,26 @@ SYNTHETIC_WARNING = ("SYNTHETIC FIXTURE RESULTS. Every item was hand-written by 
 
 def file_sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def precision_f1(rows: list[Row]) -> dict:
+    """Exploratory, not a protocol §2 primary metric. Positive = a LIKELY_SCAM verdict.
+
+    Lives here, not in metrics.py: the external check's plan froze metrics.py by hash.
+
+    Rows labelled ambiguous are left out: neither verdict is wrong for them. A scam that got UNCLEAR or
+    NO_STRONG_SIGNALS is a miss; a legitimate or promotional message flagged LIKELY_SCAM is a false alarm.
+    Precision depends on how many legitimate messages the set contains, so on a synthetic, hand-balanced set it
+    says nothing about precision in real traffic, where scams are rare. F1 is a ratio of counts, so it has no
+    Wilson interval; read it with the counts.
+    """
+    flagged = [r for r in rows if r.label != "ambiguous" and r.verdict == "LIKELY_SCAM"]
+    tp = sum(r.label == "scam" for r in flagged)
+    fp = len(flagged) - tp
+    fn = sum(r.label == "scam" for r in rows) - tp
+    f1_den = 2 * tp + fp + fn
+    return {"precision": wilson(tp, tp + fp),
+            "f1": {"tp": tp, "fp": fp, "fn": fn, "value": round(2 * tp / f1_den, 4) if f1_den else None}}
 
 
 def run_benchmark(items: list[Item], manifest: dict, *, split: str, seed: int, dataset_path: Path,
@@ -45,6 +65,9 @@ def run_benchmark(items: list[Item], manifest: dict, *, split: str, seed: int, d
         rows = rows_of[s.name] = [Row(it.id, it.gold.label, it.gold.category, it.language,
                                       it.campaign_id or it.id, s.predict(it.text)) for it in evaluated]
         results[s.name] = {"description": s.description, "config": s.config, "metrics": summarise(rows, seed),
+                           "exploratory": {"overall": precision_f1(rows), "by_language": {
+                               lang: precision_f1([r for r in rows if r.language == lang])
+                               for lang in sorted({r.language for r in rows})}},
                            "predictions": {r.id: r.verdict for r in rows}}
         if s.score:
             ranked = [it for it in evaluated if it.gold.label != "ambiguous"]
