@@ -28,6 +28,6 @@ ScamCheck takes an untrusted message (and optionally a link) from a user and say
 - **Redaction is assistance, not anonymisation.** It cannot find names or addresses, so a message sent to an LLM can still identify someone.
 - **A local model's output is not trusted but not verified either.** The 3B model used so far raises false alarms on OTP and bank messages; the evaluation reports show it.
 - **Rule-based detection can be evaded.** Rules are sentence-scoped regexes; punctuation noise, typos and mixed scripts still cause misses.
-- **No real-world data.** Every number comes from synthetic data written by the person who wrote the rules. Nothing here shows detection accuracy on real scams.
+- **No real-world data.** Every number comes from synthetic messages: most written by the person who wrote the rules, plus one pre-registered check on 38 messages by another author, where rule-only recall fell from 9/12 to 4/16. Nothing here shows detection accuracy on real scams.
 - **Domain reputation is not checked.** A brand-lookalike list only avoids false flags on a brand's own domain; it never vouches for a link.
 - **No third-party security review** has been done.
