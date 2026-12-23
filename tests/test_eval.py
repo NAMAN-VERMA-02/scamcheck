@@ -8,7 +8,7 @@ import pytest
 import scamcheck.eval.baselines as baselines
 from scamcheck.data.io import load_items
 from scamcheck.data.split import check_leakage
-from scamcheck.eval.benchmark import run_benchmark
+from scamcheck.eval.benchmark import precision_f1, run_benchmark
 from scamcheck.eval.metrics import Row, auc, bootstrap, paired_difference, summarise, wilson
 
 ROOT = Path(__file__).parents[1]
@@ -150,3 +150,33 @@ def test_benchmark_reports_paired_comparisons_and_marks_missing_primary(bench):
     from scamcheck.eval.benchmark import to_markdown
     md = to_markdown(res)
     assert "B4-engine vs B3-llm (primary): not run" in md and "†" in md
+
+
+def test_precision_and_f1_hand_computed():
+    # 3 scams: 2 flagged, 1 unclear (a miss). 4 legitimate: 1 flagged (false alarm). 1 promotional flagged.
+    # 1 ambiguous flagged: must not count either way.
+    rs = rows([("scam", "otp", "english", "LIKELY_SCAM"), ("scam", "otp", "english", "LIKELY_SCAM"),
+               ("scam", "otp", "english", "UNCLEAR"),
+               ("legitimate", "bank", "english", "NO_STRONG_SIGNALS"), ("legitimate", "bank", "english", "LIKELY_SCAM"),
+               ("legitimate", "bank", "english", "UNCLEAR"), ("legitimate", "bank", "english", "NO_STRONG_SIGNALS"),
+               ("promotional", "promo", "english", "LIKELY_SCAM"),
+               ("ambiguous", None, "english", "LIKELY_SCAM")])
+    out = precision_f1(rs)
+    assert out["precision"]["k"] == 2 and out["precision"]["n"] == 4 and out["precision"]["rate"] == 0.5
+    assert out["f1"] == {"tp": 2, "fp": 2, "fn": 1, "value": round(4 / 7, 4)}
+
+
+def test_precision_and_f1_when_nothing_is_flagged():
+    out = precision_f1(rows([("scam", "otp", "english", "UNCLEAR"), ("legitimate", "bank", "english", "NO_STRONG_SIGNALS")]))
+    assert out["precision"]["rate"] is None
+    assert out["f1"]["value"] == 0.0 and out["f1"]["fn"] == 1
+
+
+def test_precision_and_f1_are_reported_beside_the_primary_metrics_not_in_them(bench):
+    items, manifest = bench
+    res = run_benchmark(items, manifest, split="test", seed=13, dataset_path=BENCH / "items.grouped.jsonl",
+                        manifest_path=BENCH / "manifest.json")
+    b4 = res["systems"]["B4-engine"]
+    assert b4["exploratory"]["overall"]["f1"] == {"tp": 9, "fp": 0, "fn": 3, "value": 0.8571}
+    assert set(b4["exploratory"]["by_language"]) == {"english", "hinglish"}
+    assert "exploratory" not in b4["metrics"]["overall"]
